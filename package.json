@@ -32,6 +32,10 @@
       "types": "./dist/plugin-sdk/account-id.d.ts",
       "default": "./dist/plugin-sdk/account-id.js"
     },
+    "./matrix-recovery-registry": {
+      "types": "./dist/matrix-recovery-registry.d.ts",
+      "default": "./dist/matrix-recovery-registry.js"
+    },
     "./cli-entry": "./openclaw.mjs"
   },
   "scripts": {
