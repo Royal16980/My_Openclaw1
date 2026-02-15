@@ -573,4 +573,227 @@ describe("RecoveryKeyHandler", () => {
     expect(result.restoredSessionCount).toBe(0);
     expect(result.backupVersion).toBeUndefined();
   });
+
+  describe("Multi-Account Handler Isolation", () => {
+    it("should maintain independent handlers for different accounts", () => {
+      // Arrange: Create two separate handlers with different clients and stores
+      const mockClient1 = {
+        userId: "@user1:example.com",
+        getUserId: vi.fn().mockResolvedValue("@user1:example.com"),
+        crypto: {
+          deviceId: "DEVICE1",
+          deviceEd25519: "device1_ed25519",
+          deviceCurve25519: "device1_curve25519",
+        },
+        doRequest: vi.fn(),
+      } as unknown as MatrixClient;
+
+      const mockClient2 = {
+        userId: "@user2:work.com",
+        getUserId: vi.fn().mockResolvedValue("@user2:work.com"),
+        crypto: {
+          deviceId: "DEVICE2",
+          deviceEd25519: "device2_ed25519",
+          deviceCurve25519: "device2_curve25519",
+        },
+        doRequest: vi.fn(),
+      } as unknown as MatrixClient;
+
+      const mockStore1 = {
+        isRecoveryKeyUsed: vi.fn().mockReturnValue(false),
+        markRecoveryKeyUsed: vi.fn(),
+        setDeviceVerified: vi.fn(),
+        setKeyBackupInfo: vi.fn(),
+      } as unknown as VerificationStore;
+
+      const mockStore2 = {
+        isRecoveryKeyUsed: vi.fn().mockReturnValue(false),
+        markRecoveryKeyUsed: vi.fn(),
+        setDeviceVerified: vi.fn(),
+        setKeyBackupInfo: vi.fn(),
+      } as unknown as VerificationStore;
+
+      const handler1 = new RecoveryKeyHandler(mockClient1, mockStore1);
+      const handler2 = new RecoveryKeyHandler(mockClient2, mockStore2);
+
+      // Assert: Handlers are different instances
+      expect(handler1).not.toBe(handler2);
+      expect(handler1.getStore()).toBe(mockStore1);
+      expect(handler2.getStore()).toBe(mockStore2);
+      expect(handler1.getStore()).not.toBe(handler2.getStore());
+    });
+
+    it("should track verification state independently per account", async () => {
+      // Arrange: Two handlers with separate stores
+      const mockClient1 = {
+        userId: "@user1:example.com",
+        getUserId: vi.fn().mockResolvedValue("@user1:example.com"),
+        crypto: {
+          deviceId: "DEVICE1",
+          deviceEd25519: "device1_ed25519",
+          deviceCurve25519: "device1_curve25519",
+        },
+        doRequest: vi.fn().mockRejectedValue(new Error("Network error")),
+      } as unknown as MatrixClient;
+
+      const mockClient2 = {
+        userId: "@user2:work.com",
+        getUserId: vi.fn().mockResolvedValue("@user2:work.com"),
+        crypto: {
+          deviceId: "DEVICE2",
+          deviceEd25519: "device2_ed25519",
+          deviceCurve25519: "device2_curve25519",
+        },
+        doRequest: vi.fn().mockRejectedValue(new Error("Network error")),
+      } as unknown as MatrixClient;
+
+      const mockStore1 = {
+        isRecoveryKeyUsed: vi.fn().mockReturnValue(false),
+        markRecoveryKeyUsed: vi.fn(),
+        setDeviceVerified: vi.fn(),
+        setKeyBackupInfo: vi.fn(),
+      } as unknown as VerificationStore;
+
+      const mockStore2 = {
+        isRecoveryKeyUsed: vi.fn().mockReturnValue(false),
+        markRecoveryKeyUsed: vi.fn(),
+        setDeviceVerified: vi.fn(),
+        setKeyBackupInfo: vi.fn(),
+      } as unknown as VerificationStore;
+
+      const handler1 = new RecoveryKeyHandler(mockClient1, mockStore1);
+      const handler2 = new RecoveryKeyHandler(mockClient2, mockStore2);
+
+      const { encoded: testKey } = generateValidRecoveryKey();
+
+      // Act: Attempt verification on both handlers (will fail due to network error)
+      await handler1.verifyWithRecoveryKey(testKey);
+      await handler2.verifyWithRecoveryKey(testKey);
+
+      // Assert: Each store should have been checked independently
+      expect(mockStore1.isRecoveryKeyUsed).toHaveBeenCalled();
+      expect(mockStore2.isRecoveryKeyUsed).toHaveBeenCalled();
+    });
+
+    it("should enforce replay protection per account (same key can be used for different accounts)", async () => {
+      // Arrange: Two handlers, store1 marks key as used, store2 does not
+      const mockClient1 = {
+        userId: "@user1:example.com",
+        getUserId: vi.fn().mockResolvedValue("@user1:example.com"),
+        crypto: {
+          deviceId: "DEVICE1",
+          deviceEd25519: "device1_ed25519",
+          deviceCurve25519: "device1_curve25519",
+        },
+        doRequest: vi.fn(),
+      } as unknown as MatrixClient;
+
+      const mockClient2 = {
+        userId: "@user2:work.com",
+        getUserId: vi.fn().mockResolvedValue("@user2:work.com"),
+        crypto: {
+          deviceId: "DEVICE2",
+          deviceEd25519: "device2_ed25519",
+          deviceCurve25519: "device2_curve25519",
+        },
+        doRequest: vi.fn(),
+      } as unknown as MatrixClient;
+
+      // Store1: Key already used (replay protection triggers)
+      const mockStore1 = {
+        isRecoveryKeyUsed: vi.fn().mockReturnValue(true),
+        markRecoveryKeyUsed: vi.fn(),
+        setDeviceVerified: vi.fn(),
+        setKeyBackupInfo: vi.fn(),
+      } as unknown as VerificationStore;
+
+      // Store2: Key not used yet (should allow verification)
+      const mockStore2 = {
+        isRecoveryKeyUsed: vi.fn().mockReturnValue(false),
+        markRecoveryKeyUsed: vi.fn(),
+        setDeviceVerified: vi.fn(),
+        setKeyBackupInfo: vi.fn(),
+      } as unknown as VerificationStore;
+
+      const handler1 = new RecoveryKeyHandler(mockClient1, mockStore1);
+      const handler2 = new RecoveryKeyHandler(mockClient2, mockStore2);
+
+      const { encoded: testKey } = generateValidRecoveryKey();
+
+      // Act: Use same key on both accounts
+      const result1 = await handler1.verifyWithRecoveryKey(testKey);
+      const result2 = await handler2.verifyWithRecoveryKey(testKey);
+
+      // Assert: handler1 rejects (key already used), handler2 proceeds
+      expect(result1.success).toBe(false);
+      expect(result1.error).toContain("used recently");
+
+      // handler2 should proceed past replay check but fail later (no mock responses)
+      expect(mockStore2.isRecoveryKeyUsed).toHaveBeenCalled();
+      expect(result2.success).toBe(false); // Fails at network/API level, not replay
+    });
+
+    it("should compute different key hashes for different device IDs", async () => {
+      // Arrange: Two handlers with different device IDs but same recovery key
+      const mockClient1 = {
+        userId: "@user:example.com",
+        getUserId: vi.fn().mockResolvedValue("@user:example.com"),
+        crypto: {
+          deviceId: "DEVICE1",
+          deviceEd25519: "device_ed25519",
+          deviceCurve25519: "device_curve25519",
+        },
+        doRequest: vi.fn().mockRejectedValue(new Error("Network error")),
+      } as unknown as MatrixClient;
+
+      const mockClient2 = {
+        userId: "@user:example.com",
+        getUserId: vi.fn().mockResolvedValue("@user:example.com"),
+        crypto: {
+          deviceId: "DEVICE2",
+          deviceEd25519: "device_ed25519",
+          deviceCurve25519: "device_curve25519",
+        },
+        doRequest: vi.fn().mockRejectedValue(new Error("Network error")),
+      } as unknown as MatrixClient;
+
+      // Track key hashes that are checked
+      const checkedHashes1: string[] = [];
+      const checkedHashes2: string[] = [];
+
+      const mockStore1 = {
+        isRecoveryKeyUsed: vi.fn((hash: string) => {
+          checkedHashes1.push(hash);
+          return false;
+        }),
+        markRecoveryKeyUsed: vi.fn(),
+        setDeviceVerified: vi.fn(),
+        setKeyBackupInfo: vi.fn(),
+      } as unknown as VerificationStore;
+
+      const mockStore2 = {
+        isRecoveryKeyUsed: vi.fn((hash: string) => {
+          checkedHashes2.push(hash);
+          return false;
+        }),
+        markRecoveryKeyUsed: vi.fn(),
+        setDeviceVerified: vi.fn(),
+        setKeyBackupInfo: vi.fn(),
+      } as unknown as VerificationStore;
+
+      const handler1 = new RecoveryKeyHandler(mockClient1, mockStore1);
+      const handler2 = new RecoveryKeyHandler(mockClient2, mockStore2);
+
+      const { encoded: testKey } = generateValidRecoveryKey();
+
+      // Act: Use same recovery key with both handlers
+      await handler1.verifyWithRecoveryKey(testKey);
+      await handler2.verifyWithRecoveryKey(testKey);
+
+      // Assert: Different key hashes should be computed due to different device IDs
+      expect(checkedHashes1).toHaveLength(1);
+      expect(checkedHashes2).toHaveLength(1);
+      expect(checkedHashes1[0]).not.toBe(checkedHashes2[0]);
+    });
+  });
 });
