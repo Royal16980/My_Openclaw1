@@ -1,5 +1,6 @@
 import type { Command } from "commander";
 import { readFileSync } from "node:fs";
+import { normalizeAccountId } from "openclaw/plugin-sdk/account-id";
 import { defaultRuntime } from "../runtime.js";
 import { formatDocsLink } from "../terminal/links.js";
 import { theme } from "../terminal/theme.js";
@@ -10,6 +11,7 @@ import { withProgress } from "./progress.js";
 type MatrixVerifyRecoveryKeyOpts = {
   file?: string;
   json?: boolean;
+  account?: string;
   url?: string;
   token?: string;
   timeout?: string;
@@ -17,6 +19,7 @@ type MatrixVerifyRecoveryKeyOpts = {
 
 type MatrixVerifyStatusOpts = {
   json?: boolean;
+  account?: string;
   url?: string;
   token?: string;
   timeout?: string;
@@ -153,6 +156,9 @@ async function verifyRecoveryKeyCommand(
   key: string | undefined,
   opts: MatrixVerifyRecoveryKeyOpts,
 ) {
+  // Normalize account ID (gateway will validate configuration)
+  const accountId = normalizeAccountId(opts.account);
+
   // Get recovery key from argument, file, or environment
   let recoveryKey = key;
   if (!recoveryKey) {
@@ -177,7 +183,7 @@ async function verifyRecoveryKeyCommand(
     backupDetected?: boolean;
   } = await withProgress(
     {
-      label: "Verifying device with recovery key",
+      label: `Verifying device for account '${accountId}'`,
       indeterminate: true,
       enabled: !opts.json,
     },
@@ -190,7 +196,7 @@ async function verifyRecoveryKeyCommand(
           timeout: opts.timeout ?? "30000",
           json: opts.json,
         },
-        { key: recoveryKey },
+        { key: recoveryKey, accountId },
       );
       return response as {
         success: boolean;
@@ -220,6 +226,9 @@ async function verifyRecoveryKeyCommand(
  * Show device verification status.
  */
 async function verifyStatusCommand(opts: MatrixVerifyStatusOpts) {
+  // Normalize account ID (gateway will validate configuration)
+  const accountId = normalizeAccountId(opts.account);
+
   const result: {
     deviceId: string | null;
     deviceVerified: boolean;
@@ -228,17 +237,21 @@ async function verifyStatusCommand(opts: MatrixVerifyStatusOpts) {
     restoredSessionCount: number;
   } = await withProgress(
     {
-      label: "Fetching verification status",
+      label: `Fetching verification status for account '${accountId}'`,
       indeterminate: true,
       enabled: !opts.json,
     },
     async () => {
-      const response = await callGatewayFromCli("matrix.verify.status", {
-        url: opts.url,
-        token: opts.token,
-        timeout: opts.timeout ?? "10000",
-        json: opts.json,
-      });
+      const response = await callGatewayFromCli(
+        "matrix.verify.status",
+        {
+          url: opts.url,
+          token: opts.token,
+          timeout: opts.timeout ?? "10000",
+          json: opts.json,
+        },
+        { accountId },
+      );
       return response as {
         deviceId: string | null;
         deviceVerified: boolean;
@@ -279,8 +292,16 @@ export function registerMatrixCli(program: Command) {
   // verify status
   const statusCmd = verify
     .command("status")
-    .description("Show device verification status")
-    .option("--json", "Output JSON", false);
+    .description("Show device verification status for a Matrix account")
+    .option("--account <id>", "Matrix account ID (default: 'default')")
+    .option("--json", "Output JSON", false)
+    .addHelpText(
+      "after",
+      () =>
+        `\n${theme.muted("Examples:")}\n` +
+        `  ${theme.accent("$ openclaw matrix verify status")}\n` +
+        `  ${theme.accent("$ openclaw matrix verify status --account work")}\n`,
+    );
 
   addGatewayClientOptions(statusCmd);
 
@@ -293,9 +314,18 @@ export function registerMatrixCli(program: Command) {
   // verify recovery-key
   const recoveryKeyCmd = verify
     .command("recovery-key [key]")
-    .description("Verify device with recovery key")
+    .description("Verify device with recovery key for a Matrix account")
+    .option("--account <id>", "Matrix account ID (default: 'default')")
     .option("--file <path>", "Read recovery key from file")
-    .option("--json", "Output JSON", false);
+    .option("--json", "Output JSON", false)
+    .addHelpText(
+      "after",
+      () =>
+        `\n${theme.muted("Examples:")}\n` +
+        `  ${theme.accent("$ openclaw matrix verify recovery-key <key>")}\n` +
+        `  ${theme.accent("$ openclaw matrix verify recovery-key --file ~/recovery.key")}\n` +
+        `  ${theme.accent("$ openclaw matrix verify recovery-key <key> --account work")}\n`,
+    );
 
   addGatewayClientOptions(recoveryKeyCmd);
 

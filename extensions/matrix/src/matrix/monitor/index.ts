@@ -1,5 +1,10 @@
 import { format } from "node:util";
-import { mergeAllowlist, summarizeMapping, type RuntimeEnv } from "openclaw/plugin-sdk";
+import {
+  mergeAllowlist,
+  normalizeAccountId,
+  summarizeMapping,
+  type RuntimeEnv,
+} from "openclaw/plugin-sdk";
 import type { CoreConfig, ReplyToMode } from "../../types.js";
 import { resolveMatrixTargets } from "../../resolve-targets.js";
 import { getMatrixRuntime } from "../../runtime.js";
@@ -356,8 +361,10 @@ export async function monitorMatrixProvider(opts: MonitorMatrixOpts = {}): Promi
 
       // Create recovery key handler
       recoveryKeyHandler = new RecoveryKeyHandler(client, store, logger);
-      registerMatrixRecoveryKeyHandler(recoveryKeyHandler);
-      logger.info("[DEBUG] matrix monitor: registered recovery key handler");
+      registerMatrixRecoveryKeyHandler(recoveryKeyHandler, opts.accountId);
+      logger.debug?.("Registered recovery key handler for account", {
+        accountId: normalizeAccountId(opts.accountId),
+      });
 
       // Log device verification status
       if (store.isDeviceVerified() && deviceId) {
@@ -385,7 +392,10 @@ export async function monitorMatrixProvider(opts: MonitorMatrixOpts = {}): Promi
 
         // Cleanup recovery key handler
         if (recoveryKeyHandler) {
-          unregisterMatrixRecoveryKeyHandler();
+          unregisterMatrixRecoveryKeyHandler(opts.accountId);
+          logger.debug?.("Unregistered recovery key handler for account", {
+            accountId: normalizeAccountId(opts.accountId),
+          });
         }
       } finally {
         setActiveMatrixClient(null, opts.accountId);

@@ -8,8 +8,21 @@ import { NonEmptyString } from "./primitives.js";
 export const MatrixVerifyRecoveryKeyParamsSchema = Type.Object(
   {
     key: NonEmptyString,
+    accountId: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );
 
 export type MatrixVerifyRecoveryKeyParams = Static<typeof MatrixVerifyRecoveryKeyParamsSchema>;
+
+/**
+ * Parameters for matrix.verify.status method.
+ */
+export const MatrixVerifyStatusParamsSchema = Type.Object(
+  {
+    accountId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
+export type MatrixVerifyStatusParams = Static<typeof MatrixVerifyStatusParamsSchema>;

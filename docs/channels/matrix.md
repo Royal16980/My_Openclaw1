@@ -198,30 +198,57 @@ For CLI-friendly, non-interactive device verification, OpenClaw supports verific
 2. Recovery key generated in Element (or compatible client)
 3. OpenClaw gateway running with Matrix E2EE enabled (`channels.matrix.encryption: true`)
 
+#### Multi-Account Verification Support
+
+When using multi-account configuration, each Matrix account has independent device verification state. Use the `--account` flag to specify which account to verify.
+
+**Account-specific verification:**
+
+- Each account maintains its own verification status and recovery key tracking
+- Verification state is stored per account at `~/.openclaw/state/matrix/accounts/<accountId>/`
+- Recovery keys can be reused across different accounts (replay protection is account-scoped)
+- When `--account` is omitted, commands operate on the "default" account
+
 **Commands:**
 
 Check device verification status:
 
 ```bash
+# Default account
 openclaw matrix verify status
+
+# Specific account
+openclaw matrix verify status --account work
 ```
 
 Verify device with recovery key:
 
 ```bash
+# Default account
 openclaw matrix verify recovery-key "EsTc 5rr1 4Jhp Uc18 hwCn 2b9T LSvj 5h4T TkP8 bdeK JGTa"
+
+# Specific account
+openclaw matrix verify recovery-key "EsTc 5rr1 4Jhp Uc18 hwCn 2b9T LSvj 5h4T TkP8 bdeK JGTa" --account work
 ```
 
 Read recovery key from file (recommended for security):
 
 ```bash
+# Default account
 openclaw matrix verify recovery-key --file ~/.matrix/recovery.key
+
+# Specific account
+openclaw matrix verify recovery-key --file ~/.matrix/recovery.key --account work
 ```
 
 JSON output for scripting:
 
 ```bash
+# Default account
 openclaw matrix verify recovery-key --json --file ~/.matrix/recovery.key
+
+# Specific account
+openclaw matrix verify recovery-key --json --file ~/.matrix/recovery.key --account work
 ```
 
 **Setting up recovery in Element:**
@@ -245,18 +272,32 @@ _"Secret storage not configured"_
 
 - Set up Secure Backup in Element first
 - Generate a recovery key and save it
+- For multi-account setups: ensure backup is configured for the specific account you're verifying
 
 _"Recovery key incorrect"_
 
 - Verify key copied correctly (exactly 58 characters, spaces optional)
 - Check for typos or truncated paste
 - Ensure key matches current account (not from different device)
+- For multi-account setups: confirm you're using the recovery key for the correct account
+
+_"Matrix account 'work' not found or E2EE not enabled"_
+
+- Verify the account is configured in `channels.matrix.accounts`
+- Ensure `encryption: true` is set for that account (top-level or per-account)
+- Check account ID matches exactly (case-insensitive)
 
 _"Device verified but messages don't decrypt"_
 
 - Bot-SDK limitation: backup restoration returns 0 sessions
 - Device can decrypt new messages after verification
 - Use Element to manually restore message history from backup
+
+_"Verification status differs between accounts"_
+
+- Each account maintains independent verification state
+- Verify each account's device separately using `--account` flag
+- Check per-account verification status with `openclaw matrix verify status --account <id>`
 
 For detailed setup and testing procedures, see `/matrix/recovery-key` in the OpenClaw source repository.
 

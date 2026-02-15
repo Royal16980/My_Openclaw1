@@ -1,10 +1,10 @@
 import type { GatewayRequestHandlerOptions, OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
+import { emptyPluginConfigSchema, normalizeAccountId } from "openclaw/plugin-sdk";
 // Import validation utilities from core gateway protocol
 // These are not re-exported in plugin-sdk but are needed for gateway method handlers
-import type { ErrorCode } from "../../src/gateway/protocol/schema/error-codes.js";
 import {
   validateMatrixVerifyRecoveryKeyParams,
+  validateMatrixVerifyStatusParams,
   formatValidationErrors,
 } from "../../src/gateway/protocol/index.js";
 import { ErrorCodes, errorShape } from "../../src/gateway/protocol/schema/error-codes.js";
@@ -27,6 +27,19 @@ import { setMatrixRuntime } from "./src/runtime.js";
  * - matrix.verify.recoveryKey: Verify device using recovery key
  * - matrix.verify.status: Get current verification status
  */
+
+/**
+ * Validates and normalizes Matrix account ID.
+ * Centralizes account validation logic for consistent error handling.
+ *
+ * @param accountId - Optional account ID to validate
+ * @returns Normalized account ID (defaults to "default" if null/undefined)
+ */
+function validateMatrixAccount(accountId: string | null | undefined): string {
+  const normalized = normalizeAccountId(accountId);
+  // Additional validation could be added here if needed in the future
+  return normalized;
+}
 
 const plugin = {
   id: "matrix",
@@ -54,13 +67,18 @@ const plugin = {
           return;
         }
 
-        const { key } = params as { key: string };
+        const { key, accountId } = params as { key: string; accountId?: string };
 
         try {
-          // Get RecoveryKeyHandler from registry
-          const handler = getMatrixRecoveryKeyHandler();
+          // Validate and normalize account ID
+          const normalizedAccountId = validateMatrixAccount(accountId);
+
+          // Get RecoveryKeyHandler from registry for specified account
+          const handler = getMatrixRecoveryKeyHandler(normalizedAccountId);
           if (!handler) {
-            throw new Error("Matrix recovery key handler not initialized");
+            throw new Error(
+              `Matrix account '${normalizedAccountId}' not found or E2EE not enabled`,
+            );
           }
 
           // Verify device with recovery key
@@ -80,31 +98,61 @@ const plugin = {
 
     api.registerGatewayMethod(
       "matrix.verify.status",
-      async ({ respond }: GatewayRequestHandlerOptions) => {
+      async ({ params, respond }: GatewayRequestHandlerOptions) => {
+        // Validate parameters
+        if (!validateMatrixVerifyStatusParams(params)) {
+          respond(
+            false,
+            undefined,
+            errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              `invalid matrix.verify.status params: ${formatValidationErrors(validateMatrixVerifyStatusParams.errors)}`,
+            ),
+          );
+          return;
+        }
+
+        const { accountId } = params as { accountId?: string };
+
         try {
-          // Get verification store from registry
-          const store = getMatrixVerificationStore();
+          // Validate and normalize account ID
+          const normalizedAccountId = validateMatrixAccount(accountId);
+
+          // Get verification store from registry for specified account
+          const store = getMatrixVerificationStore(normalizedAccountId);
 
           if (!store) {
-            throw new Error("Matrix verification store not initialized");
+            // Return default "not configured" status if store not found
+            respond(true, {
+              accountId: normalizedAccountId,
+              deviceVerified: false,
+              deviceId: null,
+              verifiedAt: null,
+              configured: false,
+            });
+            return;
           }
 
-          // Return current verification state
+          // Return current verification state with account context
           respond(true, {
+            accountId: normalizedAccountId,
             deviceId: store.getDeviceId(),
             deviceVerified: store.isDeviceVerified(),
             verifiedAt: store.getVerifiedAt(),
             keyBackupVersion: store.getKeyBackupVersion(),
             restoredSessionCount: store.getRestoredSessionCount(),
+            configured: true,
           });
         } catch (err: unknown) {
           const errorMessage = err instanceof Error ? err.message : String(err);
           respond(true, {
+            accountId: validateMatrixAccount(accountId),
             deviceId: null,
             deviceVerified: false,
             verifiedAt: null,
             keyBackupVersion: null,
             restoredSessionCount: 0,
+            configured: false,
             error: errorMessage,
           });
         }
