@@ -11,7 +11,7 @@ import { getKeyBackupVersion, getBackupDecryptionKey, restoreBackup } from "./ba
 import { ERROR_MESSAGES } from "./constants.js";
 import { decodeRecoveryKey } from "./crypto-utils.js";
 import { getCurrentDeviceKeys, signDevice, uploadDeviceSignature } from "./device-signing.js";
-import { fetchSecretStorageMetadata, fetchCrossSigningKeys } from "./secret-storage.js";
+import { fetchCrossSigningKeys } from "./secret-storage.js";
 
 /**
  * Handler for recovery key-based device verification.
@@ -65,11 +65,7 @@ export class RecoveryKeyHandler {
         throw new Error(ERROR_MESSAGES.RECOVERY_KEY_ALREADY_USED);
       }
 
-      // Step 4: Fetch secret storage metadata
-      this.logger?.debug?.("matrix: fetching secret storage metadata");
-      const metadata = await fetchSecretStorageMetadata(this.client);
-
-      // Step 5: Decrypt cross-signing keys
+      // Step 4: Decrypt cross-signing keys (fetches secret storage metadata internally)
       this.logger?.debug?.("matrix: decrypting cross-signing keys");
       const crossSigningKeys = await fetchCrossSigningKeys(this.client, recoveryKey);
 
@@ -97,7 +93,7 @@ export class RecoveryKeyHandler {
 
       // Step 10: Mark recovery key as used (replay protection)
       this.logger?.debug?.("matrix: marking recovery key as used");
-      this.store.markRecoveryKeyUsed(keyHash);
+      await this.store.markRecoveryKeyUsed(keyHash);
 
       // Step 11: Update store with verified status
       this.logger?.debug?.("matrix: persisting device verification state");

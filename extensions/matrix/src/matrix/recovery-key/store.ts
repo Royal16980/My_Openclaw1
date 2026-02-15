@@ -211,17 +211,17 @@ export class RecoveryKeyStore {
         restoredSessionCount: this.restoredSessionCount,
       };
 
-      // Ensure file exists before locking (proper-lockfile requires it)
+      // Ensure file exists with placeholder content before locking
       if (!fs.existsSync(statePath)) {
+        await fs.promises.writeFile(statePath, "{}", "utf8");
+      }
+
+      // Acquire file lock before writing real state
+      const release = await lock(statePath, { retries: { retries: 3, minTimeout: 100 } });
+      try {
         await fs.promises.writeFile(statePath, JSON.stringify(state, null, 2), "utf8");
-      } else {
-        // Acquire file lock before writing
-        const release = await lock(statePath, { retries: { retries: 3, minTimeout: 100 } });
-        try {
-          await fs.promises.writeFile(statePath, JSON.stringify(state, null, 2), "utf8");
-        } finally {
-          await release();
-        }
+      } finally {
+        await release();
       }
     } catch (error) {
       this.logger?.warn("matrix: failed to save persisted recovery key verification state", {

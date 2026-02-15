@@ -322,14 +322,14 @@ export async function monitorMatrixProvider(opts: MonitorMatrixOpts = {}): Promi
 
   // Initialize recovery key handler if E2EE is enabled
   let recoveryKeyHandler: RecoveryKeyHandler | undefined;
-  logger.info("[DEBUG] matrix monitor: checking E2EE initialization", {
+  logger.debug?.("matrix: checking E2EE initialization", {
     hasEncryption: !!auth.encryption,
     hasCrypto: !!client.crypto,
     willInitialize: !!(auth.encryption && client.crypto),
   });
 
   if (auth.encryption && client.crypto) {
-    logger.info("[DEBUG] matrix monitor: starting recovery key handler initialization");
+    logger.debug?.("matrix: starting recovery key handler initialization");
     try {
       // Determine storage path for verification state
       const { resolveMatrixStoragePaths } = await import("../client/storage.js");
@@ -339,7 +339,7 @@ export async function monitorMatrixProvider(opts: MonitorMatrixOpts = {}): Promi
         accessToken: auth.accessToken,
         accountId: opts.accountId,
       });
-      logger.info("[DEBUG] matrix monitor: storage paths resolved", {
+      logger.debug?.("matrix: storage paths resolved", {
         rootDir: storagePaths.rootDir,
       });
 
@@ -350,13 +350,14 @@ export async function monitorMatrixProvider(opts: MonitorMatrixOpts = {}): Promi
       // Set device ID from crypto client if not already persisted
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- bot-SDK does not expose deviceId in CryptoClient types
       const deviceId = (client.crypto as any)?.deviceId as string | undefined;
-      console.log("[DEBUG] matrix monitor: client.crypto?.deviceId =", deviceId);
-      console.log("[DEBUG] matrix monitor: store.getDeviceId() before set =", store.getDeviceId());
+      logger.debug?.("matrix: device ID from crypto client", {
+        deviceId,
+        storedDeviceId: store.getDeviceId(),
+      });
 
       if (deviceId && !store.getDeviceId()) {
-        console.log("[DEBUG] matrix monitor: setting device ID in store");
+        logger.debug?.("matrix: setting device ID in store");
         await store.setDeviceVerified(false, deviceId);
-        console.log("[DEBUG] matrix monitor: store.getDeviceId() after set =", store.getDeviceId());
       }
 
       // Create recovery key handler

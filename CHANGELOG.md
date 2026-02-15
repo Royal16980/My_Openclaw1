@@ -2,12 +2,6 @@
 
 Docs: https://docs.openclaw.ai
 
-## Unreleased
-
-### Changes
-
-- Matrix: add device verification via recovery key for CLI-friendly, non-interactive E2EE setup. Use `openclaw matrix verify recovery-key <key>` to verify your device without emoji verification.
-
 ## 2026.2.12
 
 ### Changes
