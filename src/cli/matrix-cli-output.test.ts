@@ -38,7 +38,9 @@ function formatVerificationSuccess(
     lines.push(theme.success(`✓ Restored ${result.restoredSessionCount} room keys from backup`));
   } else if (result.backupDetected) {
     lines.push(
-      theme.muted("ℹ Backup detected but restoration requires Element (bot-SDK limitation)"),
+      theme.muted(
+        "ℹ Backup detected but restoration requires a full Matrix client (bot-SDK limitation)",
+      ),
     );
   }
 
@@ -54,8 +56,10 @@ function formatVerificationError(error: string, theme = mockTheme): string {
   lines.push("");
   lines.push(theme.muted("Troubleshooting:"));
   lines.push(theme.muted("- Verify you copied the entire 58-character key"));
-  lines.push(theme.muted("- Check that secret storage is configured (set up in Element)"));
-  lines.push(theme.muted("- Try logging into Element to confirm recovery key works"));
+  lines.push(
+    theme.muted("- Check that secret storage is configured (set up in your Matrix client)"),
+  );
+  lines.push(theme.muted("- Try logging into your Matrix client to confirm recovery key works"));
   return lines.join("\n");
 }
 
@@ -69,10 +73,24 @@ function formatStatusOutput(
     verifiedAt: string | null;
     keyBackupVersion: string | null;
     restoredSessionCount: number;
+    configured?: boolean;
   },
+  accountId: string = "default",
   theme = mockTheme,
 ): string {
   const lines: string[] = [];
+
+  // If account is not configured, show helpful error message
+  if (status.configured === false) {
+    lines.push(theme.error(`✗ Matrix account '${accountId}' not found or E2EE not enabled`));
+    lines.push("");
+    lines.push(theme.muted("Troubleshooting:"));
+    lines.push(theme.muted("- Check your account ID (use --account <id> to specify)"));
+    lines.push(theme.muted("- Verify the account is configured in openclaw config"));
+    lines.push(theme.muted("- Ensure E2EE is enabled (channels.matrix.encryption: true)"));
+    lines.push(theme.muted("- Check that the account has an active session"));
+    return lines.join("\n");
+  }
 
   if (status.deviceId) {
     lines.push(`Device ID: ${theme.accent(status.deviceId)}`);
@@ -152,7 +170,7 @@ describe("matrix-cli output formatting", () => {
       const output = formatVerificationSuccess(result);
 
       expect(output).toContain(
-        "[MUTED]ℹ Backup detected but restoration requires Element (bot-SDK limitation)[/MUTED]",
+        "[MUTED]ℹ Backup detected but restoration requires a full Matrix client (bot-SDK limitation)[/MUTED]",
       );
     });
 
@@ -167,7 +185,7 @@ describe("matrix-cli output formatting", () => {
       const output = formatVerificationSuccess(result);
 
       expect(output).not.toContain("Backup");
-      expect(output).not.toContain("Element");
+      expect(output).not.toContain("Matrix client");
     });
   });
 
@@ -179,10 +197,10 @@ describe("matrix-cli output formatting", () => {
       expect(output).toContain("[MUTED]Troubleshooting:[/MUTED]");
       expect(output).toContain("[MUTED]- Verify you copied the entire 58-character key[/MUTED]");
       expect(output).toContain(
-        "[MUTED]- Check that secret storage is configured (set up in Element)[/MUTED]",
+        "[MUTED]- Check that secret storage is configured (set up in your Matrix client)[/MUTED]",
       );
       expect(output).toContain(
-        "[MUTED]- Try logging into Element to confirm recovery key works[/MUTED]",
+        "[MUTED]- Try logging into your Matrix client to confirm recovery key works[/MUTED]",
       );
     });
 
@@ -194,6 +212,34 @@ describe("matrix-cli output formatting", () => {
   });
 
   describe("formatStatusOutput", () => {
+    it("should format error when account is not configured", () => {
+      const status = {
+        deviceId: null,
+        deviceVerified: false,
+        verifiedAt: null,
+        keyBackupVersion: null,
+        restoredSessionCount: 0,
+        configured: false,
+      };
+
+      const output = formatStatusOutput(status, "main");
+
+      expect(output).toContain(
+        "[ERROR]✗ Matrix account 'main' not found or E2EE not enabled[/ERROR]",
+      );
+      expect(output).toContain("[MUTED]Troubleshooting:[/MUTED]");
+      expect(output).toContain(
+        "[MUTED]- Check your account ID (use --account <id> to specify)[/MUTED]",
+      );
+      expect(output).toContain(
+        "[MUTED]- Verify the account is configured in openclaw config[/MUTED]",
+      );
+      expect(output).toContain(
+        "[MUTED]- Ensure E2EE is enabled (channels.matrix.encryption: true)[/MUTED]",
+      );
+      expect(output).toContain("[MUTED]- Check that the account has an active session[/MUTED]");
+    });
+
     it("should format status with verified device", () => {
       const status = {
         deviceId: "ABCD1234EFGH",

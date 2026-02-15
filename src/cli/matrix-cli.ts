@@ -50,7 +50,9 @@ function formatVerificationSuccess(result: {
     lines.push(theme.success(`✓ Restored ${result.restoredSessionCount} room keys from backup`));
   } else if (result.backupDetected) {
     lines.push(
-      theme.muted("ℹ Backup detected but restoration requires Element (bot-SDK limitation)"),
+      theme.muted(
+        "ℹ Backup detected but restoration requires a full Matrix client (bot-SDK limitation)",
+      ),
     );
   }
 
@@ -66,22 +68,40 @@ function formatVerificationError(error: string): string {
   lines.push("");
   lines.push(theme.muted("Troubleshooting:"));
   lines.push(theme.muted("- Verify you copied the entire 58-character key"));
-  lines.push(theme.muted("- Check that secret storage is configured (set up in Element)"));
-  lines.push(theme.muted("- Try logging into Element to confirm recovery key works"));
+  lines.push(
+    theme.muted("- Check that secret storage is configured (set up in your Matrix client)"),
+  );
+  lines.push(theme.muted("- Try logging into your Matrix client to confirm recovery key works"));
   return lines.join("\n");
 }
 
 /**
  * Format status output for device verification.
  */
-function formatStatusOutput(status: {
-  deviceId: string | null;
-  deviceVerified: boolean;
-  verifiedAt: string | null;
-  keyBackupVersion: string | null;
-  restoredSessionCount: number;
-}): string {
+function formatStatusOutput(
+  status: {
+    deviceId: string | null;
+    deviceVerified: boolean;
+    verifiedAt: string | null;
+    keyBackupVersion: string | null;
+    restoredSessionCount: number;
+    configured?: boolean;
+  },
+  accountId: string,
+): string {
   const lines: string[] = [];
+
+  // If account is not configured, show helpful error message
+  if (status.configured === false) {
+    lines.push(theme.error(`✗ Matrix account '${accountId}' not found or E2EE not enabled`));
+    lines.push("");
+    lines.push(theme.muted("Troubleshooting:"));
+    lines.push(theme.muted("- Check your account ID (use --account <id> to specify)"));
+    lines.push(theme.muted("- Verify the account is configured in openclaw config"));
+    lines.push(theme.muted("- Ensure E2EE is enabled (channels.matrix.encryption: true)"));
+    lines.push(theme.muted("- Check that the account has an active session"));
+    return lines.join("\n");
+  }
 
   if (status.deviceId) {
     lines.push(`Device ID: ${theme.accent(status.deviceId)}`);
@@ -235,6 +255,7 @@ async function verifyStatusCommand(opts: MatrixVerifyStatusOpts) {
     verifiedAt: string | null;
     keyBackupVersion: string | null;
     restoredSessionCount: number;
+    configured?: boolean;
   } = await withProgress(
     {
       label: `Fetching verification status for account '${accountId}'`,
@@ -258,6 +279,7 @@ async function verifyStatusCommand(opts: MatrixVerifyStatusOpts) {
         verifiedAt: string | null;
         keyBackupVersion: string | null;
         restoredSessionCount: number;
+        configured?: boolean;
       };
     },
   );
@@ -266,7 +288,7 @@ async function verifyStatusCommand(opts: MatrixVerifyStatusOpts) {
   if (opts.json) {
     defaultRuntime.log(JSON.stringify(result, null, 2));
   } else {
-    defaultRuntime.log(formatStatusOutput(result));
+    defaultRuntime.log(formatStatusOutput(result, accountId));
   }
 }
 
